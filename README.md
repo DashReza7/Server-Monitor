@@ -12,7 +12,7 @@ A self-hosted monitoring dashboard for small Windows Server and Linux fleets. Th
 - Disk-growth forecasting to 90% capacity, with cleanup/resize detection and insufficient-data states.
 - Administrator, operator, and viewer accounts; invitation links; TOTP two-factor authentication; administrative audit history.
 - Single-use enrollment, per-agent credentials and revocation, duplicate protection, and bounded offline buffering.
-- Native Windows services and Linux systemd installation scripts, consistent SQLite backups, and retention cleanup.
+- NSSM-managed Windows services and Linux systemd installation scripts, consistent SQLite backups, and retention cleanup.
 
 Alerts, email/Telegram notifications, Docker integration, remote commands, and automatic remediation are deliberately excluded. Network probes are HTTP/TCP/DNS; ICMP packet-loss measurement is not implemented. Service integrations expose selected counters, not full application logs or request tracing.
 
@@ -73,6 +73,14 @@ infmonitor --listen 127.0.0.1:8080 --public-url https://monitor.example.com --da
 
 Validate your full Caddyfile with `caddy validate --config /path/to/Caddyfile`, then reload through your existing Caddy service workflow. Point the DNS name at the host and allow Caddy's public HTTPS traffic. Agent connections use outbound HTTPS and do not need inbound monitoring ports.
 
+### Sign-in says “Request origin is not permitted”
+
+This is an origin-configuration mismatch, checked before the password. The browser's origin (scheme, hostname, and port) must match the running server's `--public-url`. The default is `http://localhost:8080`; it will reject login through a domain, an IP address, `127.0.0.1`, or a different port.
+
+For a dashboard opened at `https://monitor.example.com`, the central process must start with `--public-url https://monitor.example.com`. Keep `--listen 127.0.0.1:8080` behind Caddy: this internal address is different from the public browser address. Do not put a path or trailing slash in `--public-url`. Alternatively, open the dashboard using the already-configured public origin.
+
+If the process is installed as a service, change its service startup arguments, preserving its existing database and log paths, and restart that service. Updating a shell variable, creating `.env`, or changing a command in a different terminal does not update a running service. The startup log's `publicURL` field shows the value actually in effect. You do not need to recreate the database or reset the administrator password.
+
 ## Enroll an agent
 
 1. Sign in as an administrator or operator and select **Add server**.
@@ -117,15 +125,48 @@ sudo bash scripts/install-linux.sh agent
 
 The server installer prompts for the HTTPS origin and initial administrator. Services use the `infmonitor` system account, data in `/var/lib/infmonitor`, and executables in `/usr/local/bin`. Logs are available through `journalctl -u infmonitor` and `journalctl -u infmonitor-agent`.
 
-Windows, in an elevated PowerShell:
+Windows uses [NSSM](https://www.nssm.cc/download) to manage both components. For Windows Server 2016 and newer, use **2.24-101 or a newer build**, as advised on NSSM's download page; the older 2.24 release has a console-related startup issue on modern Windows. Extract its Windows x64 executable to a **permanent, administrator-controlled directory**, for example `C:\Tools\nssm\win64\nssm.exe`. NSSM is a separate prerequisite and is not bundled or downloaded by the installer. Do not move or delete it after installation: Windows runs the service through that executable. LocalService needs read/execute access to this directory and the application executables.
+
+From the extracted InfMonitor Windows release, in an elevated PowerShell:
 
 ```powershell
-.\scripts\install-windows.ps1 -Component server -PublicUrl https://monitor.example.com -AdminEmail you@example.com
+.\scripts\install-windows.ps1 -Component server -NssmPath C:\Tools\nssm\win64\nssm.exe -PublicUrl https://monitor.example.com -AdminEmail you@example.com
 # For an agent, enroll first so .\agent.json exists:
-.\scripts\install-windows.ps1 -Component agent
+.\scripts\install-windows.ps1 -Component agent -NssmPath C:\Tools\nssm\win64\nssm.exe
 ```
 
-Services run as `LocalService`, with executables under `%ProgramFiles%\InfMonitor` and restricted data under `%ProgramData%\InfMonitor`. Logs rotate at 5 MiB, keeping three old files. No machine-wide execution policy is changed by the installer.
+You can omit `-NssmPath` if `nssm.exe` is on PATH. Services are named `InfMonitor` and `InfMonitorAgent`. They start automatically and run as `LocalService`, with executables under `%ProgramFiles%\InfMonitor` and restricted data under `%ProgramData%\InfMonitor`. Use `-InstallDirectory` and `-DataDirectory` to customize those locations. NSSM restarts a stopped/crashed application after a 30-second delay; an explicit service stop keeps it stopped. Graceful shutdown gets 15 seconds before fallback termination. Application logs (`server.log` and `agent.log`) rotate at 5 MiB, keeping three old files. No machine-wide execution policy is changed by the installer.
+
+### Windows settings and service management
+
+In elevated PowerShell (adjust the NSSM path if needed):
+
+```powershell
+$nssm = 'C:\Tools\nssm\win64\nssm.exe'
+& $nssm edit InfMonitor
+# Save your changes in the editor, then restart:
+& $nssm restart InfMonitor
+& $nssm status InfMonitor
+Get-Content "$env:ProgramData\InfMonitor\server.log" -Tail 50
+```
+
+In NSSM's **Application** tab, **Arguments** contains the central server settings: `--data`, `--listen`, `--public-url`, and `--log-file`. Keep the existing flags when editing. Set `--public-url` to the exact HTTPS origin you use in your browser, without a trailing slash, to avoid `Request origin is not permitted`. Keep `--listen 127.0.0.1:8080` when Caddy is on the same host. There is no `.env` file. The agent's monitoring settings remain in `%ProgramData%\InfMonitor\agent.json`; edit that file and restart `InfMonitorAgent`. Replace the service name above to manage the agent. See [NSSM's usage reference](https://nssm.cc/usage) for the editor options.
+
+For an existing NSSM installation, use the editor to change settings. For an application upgrade, back up the database, stop the affected service with `& $nssm stop InfMonitor`, replace its InfMonitor executable, and start it with `& $nssm start InfMonitor`. Preserve the data directory, agent configuration, and NSSM executable. Do not rerun the installer over an existing service.
+
+### Migrating an existing Windows service
+
+For an installation made with the previous direct Windows-service installer, first back up the database as described below. Record the existing paths and options with `Get-CimInstance Win32_Service -Filter "Name='InfMonitor'" | Select-Object -ExpandProperty PathName`. Then remove **only the service registration**, in elevated PowerShell:
+
+```powershell
+Stop-Service InfMonitor
+sc.exe delete InfMonitor
+if ($LASTEXITCODE -ne 0) { throw 'Service removal failed; do not continue installation.' }
+```
+
+Close Services/NSSM editor windows if Windows says the service is marked for deletion, and wait until `Get-Service InfMonitor -ErrorAction SilentlyContinue` returns no service. Run the new server installer with the same `-InstallDirectory`, `-DataDirectory`, and `-PublicUrl` as before. It reuses `infmonitor.db` and existing administrator accounts without prompting for a new password. Preserve the database and its WAL/SHM files together; do not delete or move them for this migration. If your previous service used a different database filename or extra custom flags, adapt the installer/settings before starting it (the installer uses `infmonitor.db` and binds to `127.0.0.1:8080`).
+
+For the agent, follow the same steps with service name `InfMonitorAgent`, then run the agent installer with the original directories. An existing `agent.json` in the data directory is reused, so re-enrollment is unnecessary. After migration, verify sign-in and fresh agent metrics.
 
 Some counters and individual services have additional OS access requirements. Grant only the required read permissions to the service identity. An unavailable collector or denied service check should be investigated through the dashboard and agent logs; do not default to running every agent as an administrator.
 

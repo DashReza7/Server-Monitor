@@ -14,3 +14,4 @@ agent.local.json
 /.local-test/
 /releases/
 *.tsbuildinfo
+/local

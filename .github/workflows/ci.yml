@@ -24,5 +24,9 @@ jobs:
         working-directory: web
       - run: go test ./... -count=1
       - run: go vet ./...
+      - name: Test Windows NSSM installer helpers (PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/tests/windows-service.Tests.ps1
       - run: go build ./cmd/server
       - run: go build ./cmd/agent

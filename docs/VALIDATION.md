@@ -34,6 +34,8 @@ These figures are a snapshot on this development machine, not resource limits or
 
 ## Release and deployment limits
 
+Windows installer update (2026-12-04): both components now use NSSM. Installer/helper/package syntax checks and helper tests passed under Windows PowerShell 5.1 and PowerShell 7. Tests invoke a small native argument recorder to verify paths with spaces, nested application arguments, empty strings, Unicode, trailing backslashes, and nonzero exit handling. Mocked NSSM calls verify both service configurations, LocalService, automatic startup, restart/shutdown settings, and cleanup after configuration failure. CI runs these tests on Windows with PowerShell 5.1. The Windows archive includes the helper and updated installation/migration instructions; NSSM itself is an external prerequisite. No NSSM service was installed on this development machine, so real SCM startup, reboot, graceful shutdown, and target-host permissions still require a Windows VPS pilot.
+
 - Native executables compile for Windows amd64, Linux amd64, and Linux arm64 without CGO.
 - Linux executables were cross-compiled here; Linux runtime and systemd installation require a real Linux pilot. Windows Server service installation also requires a pilot; collection was exercised as a normal process on Windows 11.
 - The installation scripts were prepared and reviewed, but were not executed against the user's operating-system services.

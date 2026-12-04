@@ -1,10 +1,10 @@
 {
-  "serverURL": "https://monitor.example.com",
+  "serverURL": "https://infmon.reza-masoumi.me",
   "credential": "POPULATED_BY_ENROLLMENT",
   "serverID": "POPULATED_BY_ENROLLMENT",
   "intervalSeconds": 30,
   "checks": [
-    { "name": "Caddy service", "kind": "service", "target": "caddy" },
+    { "name": "Caddy service", "kind": "service", "target": "Caddy" },
     { "name": "Public website", "kind": "http", "target": "https://example.com", "expectedStatus": 200 },
     { "name": "HTTPS connectivity", "kind": "tcp", "target": "example.com:443" },
     { "name": "DNS resolution", "kind": "dns", "target": "example.com" },
