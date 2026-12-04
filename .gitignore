@@ -1,0 +1,16 @@
+/bin/
+/data/
+/web/node_modules/
+/web/dist/
+/internal/webui/dist/*
+!/internal/webui/dist/.gitkeep
+*.db
+*.db-shm
+*.db-wal
+agent.local.json
+.env
+/test-results/
+/playwright-report/
+/.local-test/
+/releases/
+*.tsbuildinfo

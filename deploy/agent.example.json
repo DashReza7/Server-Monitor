@@ -1,0 +1,14 @@
+{
+  "serverURL": "https://monitor.example.com",
+  "credential": "POPULATED_BY_ENROLLMENT",
+  "serverID": "POPULATED_BY_ENROLLMENT",
+  "intervalSeconds": 30,
+  "checks": [
+    { "name": "Caddy service", "kind": "service", "target": "caddy" },
+    { "name": "Public website", "kind": "http", "target": "https://example.com", "expectedStatus": 200 },
+    { "name": "HTTPS connectivity", "kind": "tcp", "target": "example.com:443" },
+    { "name": "DNS resolution", "kind": "dns", "target": "example.com" },
+    { "name": "Caddy metrics", "kind": "caddy", "target": "http://127.0.0.1:2019/metrics" },
+    { "name": "Xray traffic", "kind": "xray", "target": "127.0.0.1:10085", "executable": "/usr/local/bin/xray" }
+  ]
+}

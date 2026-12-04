@@ -1,0 +1,100 @@
+export type User = {
+  id: string;
+  email: string;
+  name: string;
+  role: "admin" | "operator" | "viewer";
+  totpEnabled: boolean;
+};
+export type Check = {
+  name: string;
+  kind: string;
+  target: string;
+  status: string;
+  message?: string;
+  latencyMs: number;
+  metrics?: Record<string, number>;
+};
+export type Disk = {
+  mount: string;
+  filesystem: string;
+  total: number;
+  used: number;
+  free: number;
+  inodesPercent?: number;
+};
+export type NetworkInterface = {
+  name: string;
+  received: number;
+  sent: number;
+  receiveRate: number;
+  sendRate: number;
+  errors: number;
+  drops: number;
+};
+export type Sample = {
+  id: string;
+  time: number;
+  hostname: string;
+  os: string;
+  platform: string;
+  arch: string;
+  agentVersion: string;
+  uptime: number;
+  cores: number;
+  cpu: number | null;
+  perCore: number[] | null;
+  load1?: number;
+  memoryTotal: number;
+  memoryUsed: number;
+  memoryAvailable: number;
+  swapTotal: number;
+  swapUsed: number;
+  networkIn: number;
+  networkOut: number;
+  diskRead: number;
+  diskWrite: number;
+  networkAvailable?: boolean;
+  diskIOAvailable?: boolean;
+  disks: Disk[];
+  interfaces: NetworkInterface[];
+  checks: Check[];
+  errors: string[];
+};
+export type Server = {
+  id: string;
+  name: string;
+  tags: string;
+  created: number;
+  lastSeen: number;
+  status: string;
+  revoked: boolean;
+  latest: Sample | null;
+};
+export type Point = {
+  time: number;
+  bucketSeconds: number;
+  cpu: number | null;
+  cpuMin: number | null;
+  cpuMax: number | null;
+  memory: number | null;
+  networkIn: number | null;
+  networkOut: number | null;
+  diskRead: number | null;
+  diskWrite: number | null;
+  count: number;
+};
+export type Forecast = {
+  mount: string;
+  status: string;
+  days: number | null;
+  growthPerDay: number;
+  confidence: number;
+  observedHours: number;
+  threshold: number;
+};
+export type Audit = {
+  time: number;
+  actor: string;
+  action: string;
+  target: string;
+};

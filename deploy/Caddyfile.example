@@ -1,0 +1,5 @@
+# Add this site block to your EXISTING Caddyfile; do not replace other sites.
+monitor.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8080
+}
