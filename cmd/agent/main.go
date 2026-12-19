@@ -17,12 +17,13 @@ import (
 func main() {
 	debug.SetMemoryLimit(64 << 20)
 	if len(os.Args) < 2 {
-		fmt.Println("Usage: infmonitor-agent enroll --server https://monitor.example.com --config agent.json\n       infmonitor-agent run --config agent.json")
+		fmt.Println("Usage: infmonitor-agent enroll --server https://monitor.example.com [--proxy socks5://127.0.0.1:1080] --config agent.json\n       infmonitor-agent run --config agent.json")
 		return
 	}
 	f := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	config := f.String("config", "agent.json", "Agent configuration file")
 	serverURL := f.String("server", "", "Central server HTTPS URL (enrollment only)")
+	proxyURL := f.String("proxy", "", "Proxy for reaching the central server, e.g. socks5://127.0.0.1:1080 (enrollment only; saved as proxyURL in the configuration)")
 	logPath := f.String("log-file", "", "Optional rotating log file")
 	_ = f.Parse(os.Args[2:])
 	if *logPath != "" {
@@ -40,7 +41,7 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "enroll":
-		e = agent.Enroll(context.Background(), abs, *serverURL, os.Getenv("INFMONITOR_ENROLLMENT_TOKEN"))
+		e = agent.Enroll(context.Background(), abs, *serverURL, *proxyURL, os.Getenv("INFMONITOR_ENROLLMENT_TOKEN"))
 		if e == nil {
 			fmt.Println("Agent enrolled. Configuration:", abs)
 		}

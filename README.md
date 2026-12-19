@@ -63,6 +63,68 @@ unset INFMONITOR_ADMIN_PASSWORD
 
 Open `http://localhost:8080`. For deployment, use the exact HTTPS origin as `--public-url` so origin checks and secure cookies work correctly. Do not expose port 8080 publicly. Use local storage for the SQLite database, not an SMB/NFS share. Run one central application instance per database.
 
+## Set up the central server on Debian
+
+Run these steps as root (`su -`, or prefix the commands with `sudo`). The release archive contains ready-to-run executables; Go and Node.js are not needed on the server. Use the `linux-arm64` archive if `uname -m` prints `aarch64`.
+
+1. Point the dashboard's DNS name at the Debian server, and allow inbound TCP ports 80 and 443.
+2. Copy the archive to the server, for example `scp releases/infmonitor-0.1.0-linux-amd64.zip you@server:/tmp/`.
+3. Unpack it and run the installer. It asks for the HTTPS origin, then for the administrator's email and password:
+
+   ```bash
+   apt update && apt install -y unzip caddy
+   mkdir -p /opt/infmonitor && cd /opt/infmonitor
+   unzip /tmp/infmonitor-0.1.0-linux-amd64.zip
+   bash scripts/install-linux.sh server
+   ```
+
+   If port 8080 is taken, run `INFMONITOR_PORT=8081 bash scripts/install-linux.sh server` instead.
+4. Add the site block that the installer prints to `/etc/caddy/Caddyfile`, then run `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`. Caddy obtains the HTTPS certificate by itself.
+5. Open the dashboard's HTTPS address and sign in.
+
+To keep the data of an earlier installation, including a Windows one, put a backup of its database in place **before** running the installer: `install -D -m 0600 backup.db /var/lib/infmonitor/infmonitor.db`. The installer then keeps its accounts and does not ask for a new administrator, and enrolled agents reconnect by themselves if the public address is unchanged.
+
+### Reconnect agents after losing the central database
+
+A new database does not know the old agents, so it rejects them (`agent credential rejected` in the agent log). Create a new token with **Add server** for each one. These commands replace only the credential and keep the configured checks.
+
+Linux, as root (needs `jq`: `apt install -y jq`):
+
+```bash
+(
+set -e
+cd /var/lib/infmonitor
+read -rs -p 'Enrollment token: ' INFMONITOR_ENROLLMENT_TOKEN; echo
+export INFMONITOR_ENROLLMENT_TOKEN
+infmonitor-agent enroll --server https://monitor.example.com --config /root/agent.new.json
+jq -s '.[0] + (.[1] | {serverURL, credential, serverID})' agent.json /root/agent.new.json > /root/agent.merged.json
+install -o infmonitor -g infmonitor -m 0600 /root/agent.merged.json agent.json
+rm /root/agent.new.json /root/agent.merged.json
+systemctl restart infmonitor-agent
+)
+```
+
+Windows, in elevated PowerShell:
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $data = "$env:ProgramData\InfMonitor"
+    $secret = Read-Host 'Enrollment token' -AsSecureString
+    $env:INFMONITOR_ENROLLMENT_TOKEN = [System.Net.NetworkCredential]::new('', $secret).Password
+    & "$env:ProgramFiles\InfMonitor\infmonitor-agent.exe" enroll --server https://monitor.example.com --config "$data\agent.new.json"
+    $failed = $LASTEXITCODE -ne 0
+    Remove-Item Env:INFMONITOR_ENROLLMENT_TOKEN
+    if ($failed) { throw 'Enrollment failed. The existing configuration was not changed.' }
+    $old = [IO.File]::ReadAllText("$data\agent.json") | ConvertFrom-Json
+    $new = [IO.File]::ReadAllText("$data\agent.new.json") | ConvertFrom-Json
+    $old.serverURL = $new.serverURL; $old.credential = $new.credential; $old.serverID = $new.serverID
+    [IO.File]::WriteAllText("$data\agent.json", ($old | ConvertTo-Json -Depth 5))
+    Remove-Item "$data\agent.new.json"
+    Restart-Service InfMonitorAgent
+}
+```
+
 ## Host behind your existing Caddy
 
 Add the block in `deploy/Caddyfile.example` to the existing Caddyfile, replacing the domain. Keep your other sites. The central service must use the same HTTPS origin:
@@ -111,6 +173,15 @@ Remove-Item Env:INFMONITOR_ENROLLMENT_TOKEN
 
 Enrollment creates `agent.json`. It refuses to overwrite an existing configuration. Protect this file: it contains a credential that can upload metrics for this server. Only localhost development permits unencrypted HTTP.
 
+### Connect an agent through a proxy
+
+If an agent cannot reach the center directly, it can use an HTTP or SOCKS5 proxy, such as a local Xray inbound. Test the proxy first: `curl -x socks5h://127.0.0.1:10808 https://monitor.example.com/api/health`.
+
+- New agent: add `--proxy socks5://127.0.0.1:10808` to the `enroll` command. It is saved in the configuration.
+- Enrolled agent: add `"proxyURL": "socks5://127.0.0.1:10808"` next to `serverURL` in `agent.json`, then restart the agent. When reconnecting it with a new token, also pass `--proxy` to `enroll`.
+
+Supported schemes are `http://`, `https://`, `socks5://`, and `socks5h://`, with an optional `user:password@`. The port is required. The proxy resolves the center's host name. Only traffic to the center uses `proxyURL`; checks do not. HTTPS certificates are still verified through the proxy.
+
 ## Run as a native service
 
 Copy the appropriate executable and the `scripts` directory to an installation directory. Run the installer from that directory. The scripts install persistent services; review them before running on a production host.
@@ -123,7 +194,7 @@ sudo bash scripts/install-linux.sh server
 sudo bash scripts/install-linux.sh agent
 ```
 
-The server installer prompts for the HTTPS origin and initial administrator. Services use the `infmonitor` system account, data in `/var/lib/infmonitor`, and executables in `/usr/local/bin`. Logs are available through `journalctl -u infmonitor` and `journalctl -u infmonitor-agent`.
+The server installer prompts for the HTTPS origin and, unless a database with accounts already exists, the initial administrator. Services use the `infmonitor` system account, data in `/var/lib/infmonitor`, and executables in `/usr/local/bin`. Logs are available through `journalctl -u infmonitor` and `journalctl -u infmonitor-agent`.
 
 Windows uses [NSSM](https://www.nssm.cc/download) to manage both components. For Windows Server 2016 and newer, use **2.24-101 or a newer build**, as advised on NSSM's download page; the older 2.24 release has a console-related startup issue on modern Windows. Extract its Windows x64 executable to a **permanent, administrator-controlled directory**, for example `C:\Tools\nssm\win64\nssm.exe`. NSSM is a separate prerequisite and is not bundled or downloaded by the installer. Do not move or delete it after installation: Windows runs the service through that executable. LocalService needs read/execute access to this directory and the application executables.
 
@@ -229,7 +300,7 @@ Tests cover enrollment and revocation, authorization, cross-origin protection, T
 
 For frontend development, start the backend with `--public-url http://localhost:5173`, then run `npm run dev` in `web` and open `http://localhost:5173`. Vite proxies `/api` to port 8080. Do not use the development server for deployment.
 
-`scripts/smoke.mjs` populates an **empty disposable loopback instance** with twenty explicitly labeled synthetic servers and enrolls a local Windows test agent. It requires an administrator named `preview@infmonitor.test` and the password in `INFMONITOR_TEST_PASSWORD`; it refuses non-loopback URLs and populated fleets. Test output goes under the ignored `.local-test` directory. Do not use this fixture database for production.
+`scripts/smoke.mjs` populates an **empty disposable loopback instance** with twenty explicitly labeled synthetic servers and enrolls a local test agent. It requires an administrator named `preview@infmonitor.test` and the password in `INFMONITOR_TEST_PASSWORD`; it refuses non-loopback URLs and populated fleets. Test output goes under the ignored `.local-test` directory. Do not use this fixture database for production.
 
 See `docs/VALIDATION.md` for the actual checks performed during implementation and their limits.
 

@@ -20,5 +20,6 @@ foreach ($target in $Targets) {
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
 }
 $checksums = Get-ChildItem -LiteralPath $releaseDirectory -Filter '*.zip' | Sort-Object Name | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
-Set-Content -LiteralPath (Join-Path $releaseDirectory 'SHA256SUMS.txt') -Value $checksums
+# LF line endings, so that sha256sum -c works on Linux.
+[IO.File]::WriteAllText((Join-Path $releaseDirectory 'SHA256SUMS.txt'), (($checksums -join "`n") + "`n"))
 Get-ChildItem -LiteralPath $releaseDirectory | Select-Object Name, Length

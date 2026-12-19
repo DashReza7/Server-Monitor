@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,10 +19,30 @@ import (
 	"infmonitor/internal/model"
 )
 
-var client = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
+// newClient connects to the central server, through proxyURL when it is set.
+// Checks use their own clients, so a proxy does not change what they measure.
+// Host names are resolved by the proxy, including for socks5://.
+func newClient(proxyURL string) (*http.Client, error) {
+	if e := ValidateProxy(proxyURL); e != nil {
+		return nil, e
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if proxyURL != "" {
+		u, e := url.Parse(proxyURL)
+		if e != nil {
+			return nil, errors.New("invalid proxyURL")
+		}
+		transport.Proxy = http.ProxyURL(u)
+	}
+	return &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}, nil
+}
 
-func Enroll(ctx context.Context, path, serverURL, enrollmentToken string) error {
+func Enroll(ctx context.Context, path, serverURL, proxyURL, enrollmentToken string) error {
 	if e := ValidateURL(serverURL); e != nil {
+		return e
+	}
+	client, e := newClient(proxyURL)
+	if e != nil {
 		return e
 	}
 	if enrollmentToken == "" {
@@ -54,11 +75,15 @@ func Enroll(ctx context.Context, path, serverURL, enrollmentToken string) error 
 	if out.Credential == "" {
 		return errors.New("server returned no credential")
 	}
-	return Save(path, Config{ServerURL: strings.TrimRight(serverURL, "/"), Credential: out.Credential, ServerID: out.ID, IntervalSeconds: 30, Checks: []CheckConfig{}})
+	return Save(path, Config{ServerURL: strings.TrimRight(serverURL, "/"), ProxyURL: proxyURL, Credential: out.Credential, ServerID: out.ID, IntervalSeconds: 30, Checks: []CheckConfig{}})
 }
 
 func Run(ctx context.Context, c Config) error {
 	if e := os.MkdirAll(c.SpoolDirectory, 0700); e != nil {
+		return e
+	}
+	client, e := newClient(c.ProxyURL)
+	if e != nil {
 		return e
 	}
 	collector := &Collector{}
@@ -77,7 +102,7 @@ func Run(ctx context.Context, c Config) error {
 			slog.Error("cannot buffer sample", "error", e)
 		}
 		if !time.Now().Before(nextSend) {
-			e := send(ctx, c, []model.Sample{s})
+			e := send(ctx, client, c, []model.Sample{s})
 			if e == nil {
 				backoff = 0
 				_ = os.Remove(filepath.Join(c.SpoolDirectory, spoolName(s)))
@@ -86,7 +111,7 @@ func Run(ctx context.Context, c Config) error {
 					if e != nil || len(pending) == 0 {
 						break
 					}
-					if e = send(ctx, c, pending); e != nil {
+					if e = send(ctx, client, c, pending); e != nil {
 						break
 					}
 					for _, path := range paths {
@@ -119,7 +144,7 @@ func Run(ctx context.Context, c Config) error {
 
 var errRevoked = errors.New("agent credential rejected; create a new enrollment in the dashboard")
 
-func send(ctx context.Context, c Config, samples []model.Sample) error {
+func send(ctx context.Context, client *http.Client, c Config, samples []model.Sample) error {
 	b, e := json.Marshal(map[string]any{"samples": samples})
 	if e != nil {
 		return e

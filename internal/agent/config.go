@@ -19,6 +19,7 @@ type CheckConfig struct {
 }
 type Config struct {
 	ServerURL       string        `json:"serverURL"`
+	ProxyURL        string        `json:"proxyURL,omitempty"`
 	Credential      string        `json:"credential"`
 	ServerID        string        `json:"serverID"`
 	IntervalSeconds int           `json:"intervalSeconds"`
@@ -66,7 +67,27 @@ func Load(path string) (Config, error) {
 	if c.Credential == "" {
 		return c, errors.New("enroll this agent first")
 	}
+	if e = ValidateProxy(c.ProxyURL); e != nil {
+		return c, e
+	}
 	return c, ValidateURL(c.ServerURL)
+}
+
+// ValidateProxy accepts an empty value (no configured proxy) or a proxy address.
+// Errors never repeat the value, because it can contain a password.
+func ValidateProxy(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, e := url.Parse(raw)
+	if e != nil || u.Hostname() == "" || u.Port() == "" || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return errors.New("proxyURL must look like socks5://127.0.0.1:1080 or http://127.0.0.1:8080")
+	}
+	switch u.Scheme {
+	case "http", "https", "socks5", "socks5h":
+		return nil
+	}
+	return errors.New("proxyURL must start with http://, https://, socks5://, or socks5h://")
 }
 func ValidateURL(raw string) error {
 	u, e := url.Parse(raw)

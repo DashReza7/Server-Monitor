@@ -36,9 +36,9 @@ const fleet = await api('/servers'); assert.equal(fleet.length, 20); assert.ok(f
 const history = await api(`/servers/${identities[0].id}/history?range=604800`); assert.ok(history.length > 10);
 const forecast = await api(`/servers/${identities[0].id}/forecast`); assert.equal(forecast[0].status, 'growing');
 const checks = await api(`/servers/${identities[0].id}/checks?name=Synthetic%20HTTPS&range=604800`); assert.ok(checks.length > 10);
-const e = await api('/enrollment', 'POST', { name: '[LOCAL] Windows collector', tags: 'local-test, real-metrics' });
+const e = await api('/enrollment', 'POST', { name: '[LOCAL] Real collector', tags: 'local-test, real-metrics' });
 const local = await api('/agent/enroll', 'POST', { token: e.token });
 const directory = resolve('.local-test'); await mkdir(directory, { recursive: true });
-await writeFile(resolve(directory, 'agent.json'), JSON.stringify({ serverURL: origin, credential: local.credential, serverID: local.id, intervalSeconds: 10, checks: [{ name: 'Local dashboard', kind: 'http', target: origin + '/api/health', expectedStatus: 200 }, { name: 'Windows Event Log', kind: 'service', target: 'EventLog' }] }, null, 2));
+await writeFile(resolve(directory, 'agent.json'), JSON.stringify({ serverURL: origin, credential: local.credential, serverID: local.id, intervalSeconds: 10, checks: [{ name: 'Local dashboard', kind: 'http', target: origin + '/api/health', expectedStatus: 200 }, process.platform === 'win32' ? { name: 'Windows Event Log', kind: 'service', target: 'EventLog' } : { name: 'systemd journal', kind: 'service', target: 'systemd-journald' }] }, null, 2));
 await writeFile(resolve(directory, 'identities.json'), JSON.stringify(identities));
 console.log(JSON.stringify({ success: true, syntheticServers: 20, syntheticSamples: 1200, historyPoints: history.length, checkHistoryPoints: checks.length, forecastStatus: forecast[0].status, seconds: +(performance.now() - started).toFixed(0) / 1000, localAgentConfig: '.local-test/agent.json' }, null, 2));
